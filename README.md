@@ -14,6 +14,8 @@ La página es la misma en ambos casos: `artifact/planificador.html`. El servidor
 
 ## Funciones
 
+- **Viajes siempre al día**: las rutas picnic y los viajes sugeridos llevan una versión (`CAT_VER` en `data/*.py`). Al abrir la app, los viajes guardados se actualizan solos a la última versión sin perder lo que cambiaste (actividades, días, gastos, bitácora, fotos, notas, marcas). A los viajes creados antes con Claude que les falten apartados se les ofrece **Completar todo con Claude**.
+
 - **Inicio por categorías**: 🚗 **Por tierra** y ✈️ **Por avión**, con todos los viajes juntos (guardados, rutas picnic y viajes sugeridos) en la misma tarjeta; filtros por estado (Mis viajes, Por conocer, Visitados) y, por tierra, por distancia.
 - **Mismos apartados en todos los viajes**: cada pestaña muestra siempre sus secciones; si a un viaje le falta algo (fechas, qué empacar, consejos, lugares, comida, presupuesto), aparece el espacio con **✨ Completar con Claude**.
 

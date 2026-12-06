@@ -2,6 +2,8 @@
 # de la lista de Google Maps "Rutas picnic" de Leonardo. Cifras aproximadas.
 import json, re, unicodedata
 
+CAT_VER = 3  # súbelo cuando cambien los planes: la app actualiza los viajes guardados
+
 # Chery iCAR 03T REEV (Colombia). Ficha: batería LFP 34,31 kWh; 160 km eléctricos (NEDC);
 # 801 km combinados (WLTC) con tanque de 12 galones; generador 1.5 turbo; carga DC 90 kW.
 # Consumos estimados a partir de la ficha (no hay cifra oficial de consumo):
@@ -440,7 +442,7 @@ def build(r):
                    "evitar": "Abril–mayo y octubre–noviembre (lluvias: barro y derrumbes) y la salida de los puentes festivos (trancones)."},
     }
     flags = FLAGS.get(r["nombre"], (False, False))
-    return {"id": "picnic-" + slug(r["nombre"]), "nombre": r["nombre"], "reserva": flags[0], "destapado": flags[1], "entrada": r["entrada"], "municipio": r["municipio"], "lat": r["lat"], "lng": r["lng"],
+    return {"ver": CAT_VER, "id": "picnic-" + slug(r["nombre"]), "nombre": r["nombre"], "reserva": flags[0], "destapado": flags[1], "entrada": r["entrada"], "municipio": r["municipio"], "lat": r["lat"], "lng": r["lng"],
             "km": r["km"], "horas": r["horas"], "dias": r["dias"], "tipo": r["tipo"], "plan": plan}
 
 out = [build(r) for r in R]

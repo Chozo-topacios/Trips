@@ -2,6 +2,8 @@
 # Cifras aproximadas en COP para 3 viajeros (2 adultos y una niña de 9 años).
 import json, re, unicodedata
 
+CAT_VER = 3  # súbelo cuando cambien los planes: la app actualiza los viajes guardados
+
 def slug(s):
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
@@ -201,7 +203,7 @@ def build(d):
     for i, x in enumerate(p["presupuesto"]): x["id"] = f"p{i}"
     for i, x in enumerate(p["mas_ideas"]): x["id"] = f"i{i}"
     p["fechas"] = d["fechas"]
-    return {"id": "destino-" + slug(d["nombre"]), "nombre": d["nombre"], "destino": d["destino"], "dias": d["dias"], "viajeros": d["viajeros"],
+    return {"ver": CAT_VER, "id": "destino-" + slug(d["nombre"]), "nombre": d["nombre"], "destino": d["destino"], "dias": d["dias"], "viajeros": d["viajeros"],
             "descripcion": d["descripcion"], "plan": p}
 
 out = [build(d) for d in D]
