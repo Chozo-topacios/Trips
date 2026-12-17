@@ -94,6 +94,16 @@ label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; colo
   border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
 }
 .trip:hover { border-color: var(--road); }
+.hero-tools { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.trip-wrap { position: relative; display: flex; min-width: 0; }
+.trip-wrap > .trip { flex: 1; }
+.trip-wrap > .more { position: absolute; top: 20px; right: 20px; width: 36px; height: 36px; font-size: 20px; line-height: 1; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); }
+.quitados { text-align: center; margin-top: 10px; }
+.fld { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.fld input, .fld textarea { font-weight: 400; }
+.fld-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.menu-list { display: flex; flex-direction: column; gap: 8px; }
+.menu-list .btn { justify-content: flex-start; text-align: left; }
 .trip .kind { font-size: 12px; font-weight: 600; color: var(--road); text-transform: uppercase; letter-spacing: .5px; }
 .trip h3 { font-size: 20px; overflow-wrap: anywhere; }
 .trip .meta { font-size: 13px; color: var(--muted); }
@@ -390,6 +400,7 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
       <div id="picnic-weekend"></div>
       <div id="picnic-map" hidden></div>
       <div class="trips" id="trips"></div>
+      <p class="quitados" id="quitados" hidden></p>
       <div class="empty" id="empty" hidden>
         <div class="road" aria-hidden="true"></div>
         <h3 id="empty-t">No hay viajes aquí todavía</h3>
@@ -457,7 +468,8 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
   const NS = "http://www.w3.org/2000/svg";
   const svgEl = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 
-  const state = { trips: new Map(), view: "list", currentId: null, mode: "carro", sample: null, ctl: null, editing: null, filling: new Set(), tab: "plan", diaSel: 0, open: new Set() };
+  const state = { trips: new Map(), view: "list", currentId: null, mode: "carro", sample: null, ctl: null, editing: null, filling: new Set(), tab: "plan", diaSel: 0, open: new Set(), ocultos: new Set() };
+  try { state.ocultos = new Set(JSON.parse(localStorage.getItem("planificador.ocultos") || "[]")); } catch {}
 
   // ================= Almacenamiento (espacio privado del usuario; respaldo: navegador) =================
   const store = {
@@ -478,7 +490,7 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
         this.unsub = this.col.onSnapshot((snap) => {
           if (!snap.metadata.fromCache) clearTimeout(timer);
           const m = new Map();
-          snap.docs.forEach((d) => { const v = d.data(); if (v && v.tipo === "viaje") m.set(d.id, clone(v)); });
+          snap.docs.forEach((d) => { const v = d.data(); if (v && v.tipo === "viaje") m.set(d.id, clone(v)); else if (v && v.tipo === "ajustes") cargarOcultos(v.ocultos); });
           onChange(m, snap.metadata.fromCache);
         }, (e) => { clearTimeout(timer); onError(e.code === "revoked" ? "Ya no tienes acceso a tus viajes en esta página." : "No se pudieron cargar tus viajes."); });
       } else {
@@ -581,10 +593,11 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
     const m = new Map();
     RUTAS.forEach((r) => m.set(r.id, { id: r.id, modo: "carro", nombre: r.nombre, lugar: r.municipio, dias: r.dias, km: r.km, tipo: r.tipo, plan: r.plan, fuente: "Ruta picnic", reserva: r.reserva, abrir: () => addRuta(r, true) }));
     DESTINOS.forEach((d) => m.set(d.id, { id: d.id, modo: "avion", nombre: d.nombre, lugar: d.destino, dias: d.dias, viajeros: d.viajeros, plan: d.plan, fuente: "Viaje sugerido", abrir: () => addDestino(d) }));
+    state.ocultos.forEach((id) => { if (!state.trips.has(id)) m.delete(id); });
     state.trips.forEach((t) => {
       const base = m.get(t.id) || {};
       const ida = t.modo === "carro" ? Math.round(kmCarro(t) / (String(t.regreso || "").startsWith("Ida y vuelta") ? 2 : 1)) : null;
-      m.set(t.id, { ...base, id: t.id, modo: t.modo === "carro" ? "carro" : "avion", nombre: base.nombre || t.plan?.titulo || t.destino, lugar: base.lugar || t.destino,
+      m.set(t.id, { ...base, id: t.id, modo: t.modo === "carro" ? "carro" : "avion", nombre: (t.datosEditados && t.plan?.titulo) || base.nombre || t.plan?.titulo || t.destino, lugar: t.datosEditados ? t.destino : base.lugar || t.destino,
         dias: t.plan?.dias?.length || t.dias, km: base.km ?? ida, viajeros: t.viajeros, plan: t.plan || base.plan, trip: t, fuente: base.fuente || "Creado con Claude", abrir: () => go("trip", t.id) });
     });
     return [...m.values()].map((x) => ({ ...x, grupo: grupoViaje(x.dias, x.km) }));
@@ -625,7 +638,15 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
       .sort((p2, q) => orden(p2) - orden(q) || (q.trip?.actualizado || "").localeCompare(p2.trip?.actualizado || "") || (p2.km ?? 0) - (q.km ?? 0) || p2.dias - q.dias);
     $("empty").hidden = lista.length > 0;
     $("empty-t").textContent = ui.seg === "carro" ? "No hay viajes por tierra con este filtro" : "No hay viajes en avión con este filtro";
-    lista.forEach((x) => box.append(tarjeta(x)));
+    lista.forEach((x) => {
+      const w = el("div", "trip-wrap"); w.append(tarjeta(x));
+      const more = btn("ic more", "⋯", () => menuTarjeta(x), "Editar o borrar " + x.nombre); w.append(more);
+      box.append(w);
+    });
+    // Viajes quitados de la lista: se pueden volver a mostrar.
+    const quitados = [...state.ocultos].filter((id) => !state.trips.has(id) && (ui.seg === "carro" ? RUTAS : DESTINOS).some((r) => r.id === id));
+    const qb = $("quitados"); qb.replaceChildren(); qb.hidden = !quitados.length;
+    if (quitados.length) qb.append(btn("btn link", `↩ Ver ${quitados.length} ${quitados.length === 1 ? "viaje quitado" : "viajes quitados"}`, () => quitadosSheet(quitados)));
   }
   // La misma tarjeta para todos los viajes.
   function tarjeta(x) {
@@ -689,6 +710,103 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
   async function addDestino(d) {
     if (!state.trips.has(d.id)) { const t = tripFromDestino(d); state.trips.set(t.id, t); try { await store.save(t); } catch (e) { saveErr(e); } }
     go("trip", d.id);
+  }
+
+  // ================= Editar y borrar viajes =================
+  // Viajes del catálogo que la persona quitó de su lista (se guardan en su cuenta y en el navegador).
+  function cargarOcultos(ids) {
+    state.ocultos = new Set(Array.isArray(ids) ? ids : []);
+    try { localStorage.setItem("planificador.ocultos", JSON.stringify([...state.ocultos])); } catch {}
+  }
+  function guardarOcultos() {
+    try { localStorage.setItem("planificador.ocultos", JSON.stringify([...state.ocultos])); } catch {}
+    if (store.kind === "db") store.enqueue("_ajustes", () => store.col.doc("_ajustes").set({ tipo: "ajustes", ocultos: [...state.ocultos] })).catch(() => {});
+  }
+  // Si el viaje es del catálogo y aún no está guardado, lo guarda para poder editarlo.
+  async function asegurarViaje(id) {
+    if (state.trips.has(id)) return state.trips.get(id);
+    const r = RUTAS.find((x) => x.id === id), d = DESTINOS.find((x) => x.id === id);
+    const t = r ? tripFromRuta(r) : d ? tripFromDestino(d) : null;
+    if (!t) return null;
+    state.trips.set(t.id, t);
+    try { await store.save(t); } catch (e) { saveErr(e); }
+    return t;
+  }
+  function borrarViaje(id) {
+    const t = state.trips.get(id);
+    const nombre = t?.plan?.titulo || t?.destino || [...RUTAS, ...DESTINOS].find((x) => x.id === id)?.nombre || "Viaje";
+    const delCatalogo = !!fuenteDe({ id });
+    const copia = t ? clone(t) : null;
+    if (t) { state.trips.delete(id); store.remove(id).catch(saveErr); }
+    if (delCatalogo) { state.ocultos.add(id); guardarOcultos(); }
+    if (state.view !== "list") go("list"); else renderList();
+    undo = () => {
+      if (delCatalogo) { state.ocultos.delete(id); guardarOcultos(); }
+      if (copia) { state.trips.set(id, copia); store.save(copia).catch(saveErr); }
+      renderList(); toast("Viaje recuperado.");
+    };
+    toast(copia ? `“${nombre}” borrado.` : `“${nombre}” quitado de la lista.`, true);
+  }
+  function confirmarBorrar(id, nombre) {
+    const acts = el("div", "actions");
+    const sh = openSheet("🗑 Borrar viaje", el("p", null, `¿Borrar “${nombre}”? Se quitan también sus gastos, notas y bitácora.`), acts);
+    acts.append(btn("btn danger", "Sí, borrar", () => { sh.remove(); borrarViaje(id); }), btn("btn", "No", () => sh.remove()));
+  }
+  function menuTarjeta(x) {
+    const list = el("div", "menu-list");
+    const sh = openSheet(x.nombre, list);
+    list.append(
+      btn("btn big", "📖 Ver plan", () => { sh.remove(); x.abrir(); }),
+      btn("btn big", "✎ Editar datos del viaje", async () => { sh.remove(); const t = await asegurarViaje(x.id); if (t) editarViaje(t, renderList); }),
+      btn("btn big danger", x.trip ? "🗑 Borrar viaje" : "🗑 Quitar de la lista", () => { sh.remove(); x.trip ? confirmarBorrar(x.id, x.nombre) : borrarViaje(x.id); }));
+  }
+  function quitadosSheet(ids) {
+    const list = el("div", "menu-list");
+    const sh = openSheet("↩ Viajes quitados", list);
+    const draw = () => {
+      const rest = ids.filter((id) => state.ocultos.has(id));
+      if (!rest.length) { sh.remove(); renderList(); return; }
+      list.replaceChildren(...rest.map((id) => {
+        const r = [...RUTAS, ...DESTINOS].find((x) => x.id === id);
+        const row = el("div", "mini"); row.append(el("span", null, r?.nombre || id), btn("btn sm", "Volver a mostrar", () => { state.ocultos.delete(id); guardarOcultos(); renderList(); draw(); }));
+        return row;
+      }));
+    };
+    draw();
+  }
+  function editarViaje(t, after) {
+    const p = t.plan || (t.plan = { dias: [] });
+    const fld = (label, input) => { const l = el("label", "fld"); l.append(el("span", null, label), input); return l; };
+    const inp = (id, val, type) => { const i = el("input"); i.id = id; i.type = type || "text"; i.value = val ?? ""; return i; };
+    const nombre = inp("ed-nombre", p.titulo || t.destino);
+    const origen = inp("ed-origen", t.origen);
+    const destino = inp("ed-destino", t.destino);
+    const fecha = inp("ed-fecha", t.fecha_inicio || p.fechas?.inicio || "", "date");
+    const viajeros = inp("ed-viajeros", t.viajeros || 1, "number"); viajeros.min = 1; viajeros.max = 30; viajeros.inputMode = "numeric";
+    const desc = el("textarea"); desc.id = "ed-desc"; desc.rows = 3; desc.value = t.descripcion || ""; desc.placeholder = "Con quién vas, qué quieren hacer…";
+    let modo = t.modo === "carro" ? "carro" : "avion";
+    const modos = el("div", "filters");
+    const drawModos = () => modos.replaceChildren(...SEGS.map(([k, ic, lab]) => { const b = btn("chip", `${ic} ${lab}`, () => { modo = k; drawModos(); }); b.setAttribute("aria-pressed", String(k === modo)); return b; }));
+    drawModos();
+    const r1 = el("div", "fld-row"); r1.append(fld("Sale de", origen), fld("Va a", destino));
+    const r2 = el("div", "fld-row"); r2.append(fld("Fecha de salida", fecha), fld("Viajeros", viajeros));
+    const acts = el("div", "actions");
+    const sh = openSheet("✎ Editar viaje", fld("Nombre del viaje", nombre), fld("Cómo viajas", modos), r1, r2, fld("Cuéntame del viaje (opcional)", desc), acts);
+    acts.append(
+      btn("btn primary", "Guardar cambios", () => {
+        if (!nombre.value.trim()) { nombre.focus(); return; }
+        if (!destino.value.trim()) { destino.focus(); return; }
+        patchTrip(t.id, (tr) => {
+          tr.plan = tr.plan || { dias: [] };
+          tr.plan.titulo = nombre.value.trim(); tr.origen = origen.value.trim() || tr.origen; tr.destino = destino.value.trim();
+          tr.fecha_inicio = fecha.value; tr.viajeros = Math.max(1, Math.min(30, parseInt(viajeros.value, 10) || 1));
+          tr.descripcion = desc.value.trim(); tr.modo = modo; tr.datosEditados = true;
+          tr.historial = [...(tr.historial || []), { fecha: new Date().toISOString(), texto: "Editaste los datos del viaje." }];
+        }, after);
+        sh.remove(); toast("Cambios guardados.");
+      }),
+      btn("btn danger", "🗑 Borrar viaje", () => { sh.remove(); confirmarBorrar(t.id, p.titulo || t.destino); }));
+    setTimeout(() => nombre.focus(), 50);
   }
 
   // ---- Mejores fechas: barra de 12 meses
@@ -1086,7 +1204,9 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
     const head = el("div", "panel hero");
     const top = el("div", "top");
     const back = btn("btn sm", "← Mis viajes"); back.dataset.go = "list";
-    top.append(back, el("span", "small muted", carro ? "🚗 En carro" : "✈️ En avión"));
+    const herr = el("span", "hero-tools");
+    herr.append(btn("btn sm", "✎ Editar", () => editarViaje(t, renderTrip), "Editar datos del viaje"), btn("ic del", "🗑", () => confirmarBorrar(t.id, p.titulo || t.destino), "Borrar viaje"));
+    top.append(back, el("span", "small muted", carro ? "🚗 En carro" : "✈️ En avión"), herr);
     head.append(top, el("h2", "hero-title", p.titulo || t.destino));
     head.append(el("p", "small muted", `${t.origen} → ${t.destino}`));
     const chips = el("div", "statchips");
@@ -1487,11 +1607,7 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
       det.append(ul); body.append(det);
     }
     const del = el("div", "actions");
-    del.append(btn("btn sm danger", "🗑 Borrar viaje", () => {
-      del.replaceChildren(el("span", "small", "¿Borrar este viaje?"),
-        btn("btn sm danger", "Sí, borrar", async () => { state.trips.delete(t.id); go("list"); try { await store.remove(t.id); toast("Viaje borrado."); } catch (e) { saveErr(e); } }),
-        btn("btn sm", "No", () => renderTrip()));
-    }));
+    del.append(btn("btn sm", "✎ Editar datos", () => editarViaje(t, renderTrip)), btn("btn sm danger", "🗑 Borrar viaje", () => confirmarBorrar(t.id, p.titulo || t.destino)));
     body.append(del, el("p", "notice", "Guía sin consulta en vivo: confirma precios, horarios y reservas."));
   }
 
@@ -2226,7 +2342,7 @@ Reglas: en "dias" pon solo los días existentes que cambian, COMPLETOS (todas su
         const editado = editadoPorPersona(t);
         // Apartados que la persona no edita: siempre a la última versión.
         p.fechas = sp.fechas; p.energia = sp.energia || []; p.consejos = sp.consejos || [];
-        p.gastronomia = sp.gastronomia || []; p.resumen = sp.resumen; p.titulo = sp.titulo || p.titulo;
+        p.gastronomia = sp.gastronomia || []; p.resumen = sp.resumen; p.titulo = t.datosEditados ? p.titulo : (sp.titulo || p.titulo);
         if (sp.clima) p.clima = sp.clima;
         if (!editado) {
           // Sin cambios propios: plan completo nuevo (los ids de actividades se conservan, así no se pierden las marcas).
