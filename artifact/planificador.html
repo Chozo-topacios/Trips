@@ -537,8 +537,8 @@ tr.total td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--in
   // ================= Enlaces y formato =================
   const L = {
     maps: (q) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q),
-    route: (pts) => {
-      const p = new URLSearchParams({ api: "1", origin: pts[0], destination: pts[pts.length - 1], travelmode: "driving" });
+    route: (pts, modo) => {
+      const p = new URLSearchParams({ api: "1", origin: pts[0], destination: pts[pts.length - 1], travelmode: modo || "driving" });
       const w = pts.slice(1, -1).slice(0, 9); if (w.length) p.set("waypoints", w.join("|"));
       return "https://www.google.com/maps/dir/?" + p.toString();
     },
@@ -1002,7 +1002,7 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
     nat: { label: "Naturaleza", icon: "🌿" }, pue: { label: "Pueblos y sitios", icon: "🏘️" },
     com: { label: "Comida", icon: "🍽️" }, tra: { label: "Traslado", icon: "🚗" }, des: { label: "Descanso", icon: "🛏" },
   };
-  const ICONO_TIPO = { naturaleza: "🌿", mirador: "🏔️", aventura: "🧗", pueblo: "🏘️", cultura: "🎭", "sitio turístico": "📸", comida: "🍽️", traslado: "🚗", descanso: "🛏", noche: "🌙", propia: "⭐" };
+  const ICONO_TIPO = { naturaleza: "🌿", mirador: "🏔️", aventura: "🧗", pueblo: "🏘️", cultura: "🎭", "sitio turístico": "📸", comida: "🍽️", traslado: "🚗", descanso: "🛏", noche: "🌙", propia: "⭐", compras: "🛍️" };
   function catOf(tipo) {
     const k = String(tipo || "").toLowerCase();
     if (/natur|mirador|aventur|cascad|lagun/.test(k)) return "nat";
@@ -1011,7 +1011,18 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
     if (/descans|noche|hotel/.test(k)) return "des";
     return "pue";
   }
-  const iconOf = (x) => x.propia ? "⭐" : (ICONO_TIPO[String(x.tipo || "").toLowerCase()] || CATS_ACT[catOf(x.tipo)].icon);
+  const esAvion = () => state.trips.get(state.currentId)?.modo === "avion";
+  function iconTraslado(x) {
+    const s2 = `${x.titulo || ""} ${x.detalle || ""} ${x.lugar || ""}`.toLowerCase();
+    if (/vuelo|aeropuerto|avi[oó]n|aerol[ií]nea/.test(s2)) return "✈️";
+    if (/lancha|trajinera|barco|ferry|bote|crucero/.test(s2)) return "⛴️";
+    if (/tren|metro|funicular|telef[eé]rico/.test(s2)) return "🚆";
+    if (/\bbus\b|buseta|tour|transfer|shuttle|van\b/.test(s2)) return "🚌";
+    if (/caminata|caminar|caminando|a pie/.test(s2)) return "🚶";
+    return esAvion() ? "🚕" : "🚗";
+  }
+  const iconOf = (x) => x.propia ? "⭐" : catOf(x.tipo) === "tra" && /trasl/i.test(x.tipo || "") ? iconTraslado(x) : (ICONO_TIPO[String(x.tipo || "").toLowerCase()] || CATS_ACT[catOf(x.tipo)].icon);
+  const iconCat = (c) => c === "tra" && esAvion() ? "✈️" : CATS_ACT[c].icon;
   function minutos(h) { const m = /^(\d{1,2}):(\d{2})/.exec(h || ""); return m ? +m[1] * 60 + +m[2] : null; }
   function durMin(s) {
     s = String(s || "").toLowerCase();
@@ -1049,7 +1060,7 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
     for (let m = a0; m <= a1; m += span > 600 ? 180 : 120) { const tk = el("span", null, hhmm(m).replace(":00", "h")); tk.style.left = ((m - a0) / span * 100) + "%"; ticks.append(tk); }
     const legend = el("div", "legend");
     const presentes = [...new Set(acts.map((o) => catOf(o.x.tipo)))];
-    presentes.forEach((c) => { const l = el("span"); l.append(el("i", "sw c-" + c), document.createTextNode(`${CATS_ACT[c].icon} ${CATS_ACT[c].label}`)); legend.append(l); });
+    presentes.forEach((c) => { const l = el("span"); l.append(el("i", "sw c-" + c), document.createTextNode(`${iconCat(c)} ${CATS_ACT[c].label}`)); legend.append(l); });
     wrap.append(bar, ticks, legend);
     return wrap;
   }
@@ -1195,11 +1206,17 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
 
     if (d.tramo && d.tramo.desde) {
       const leg = el("div", "leg");
-      leg.append(el("b", null, `🚗 ${d.tramo.desde} → ${d.tramo.hasta}`), el("span", null, [d.tramo.km && `${d.tramo.km} km`, d.tramo.horas].filter(Boolean).join(" · ")));
-      const stops = d.actividades.filter((x) => x.lugar && x.tipo !== "traslado").map((x) => x.lugar);
-      leg.append(a("🗺️ Ruta", L.route([d.tramo.desde, ...stops, d.tramo.hasta]), "btn link"));
-      box.append(leg);
-      if (d.perfil?.length >= 2) box.append(elevationChart(d.perfil));
+      if (t.modo === "carro") {
+        leg.append(el("b", null, `🚗 ${d.tramo.desde} → ${d.tramo.hasta}`), el("span", null, [d.tramo.km && `${d.tramo.km} km`, d.tramo.horas].filter(Boolean).join(" · ")));
+        const stops = d.actividades.filter((x) => x.lugar && x.tipo !== "traslado").map((x) => x.lugar);
+        leg.append(a("🗺️ Ruta", L.route([d.tramo.desde, ...stops, d.tramo.hasta]), "btn link"));
+        box.append(leg);
+        if (d.perfil?.length >= 2) box.append(elevationChart(d.perfil));
+      } else {
+        leg.append(el("b", null, `✈️ ${d.tramo.desde} → ${d.tramo.hasta}`), el("span", null, d.tramo.horas ? "vuelo de " + d.tramo.horas : ""));
+        leg.append(a("Buscar vuelos", L.vuelos(d.tramo.desde, d.tramo.hasta), "btn link"));
+        box.append(leg);
+      }
     }
     if (state.filling.has(d.id)) box.append(el("p", "status", "Armando las actividades de este día…"));
     else if (d.pendiente) {
@@ -1216,7 +1233,7 @@ ${idxs.includes(p.dias.length - 1) ? `El día ${p.dias.length} es el último: "d
 
     const places = d.actividades.filter((x) => x.lugar && x.tipo !== "traslado").map((x) => placeQ(x.lugar, t));
     const row = el("div", "actions");
-    if (!d.tramo && places.length >= 2) row.append(a("🗺️ Recorrido del día", L.route(places), "btn sm"));
+    if (!d.tramo && places.length >= 2) row.append(a("🗺️ Recorrido del día", L.route(places, t.modo === "carro" ? "driving" : "transit"), "btn sm"));
     const addB = btn("btn sm", "＋ Actividad", () => { state.editing = state.editing === "add-" + d.id ? null : "add-" + d.id; renderTrip(); });
     row.append(addB);
     box.append(row);
@@ -1894,12 +1911,14 @@ Reglas: en "dias" pon solo los días existentes que cambian, COMPLETOS (todas su
   }
 
   // ---- Gastos reales
-  const CATS = [["gasolina", "⛽ Gasolina"], ["peaje", "🛣️ Peaje"], ["comida", "🍽️ Comida"], ["entrada", "🎟️ Entrada"], ["carga", "⚡ Carga"], ["hotel", "🛏 Hotel"], ["otro", "💸 Otro"]];
+  const CATS = [["gasolina", "⛽ Gasolina"], ["peaje", "🛣️ Peaje"], ["comida", "🍽️ Comida"], ["entrada", "🎟️ Entrada"], ["carga", "⚡ Carga"], ["hotel", "🛏 Hotel"], ["vuelo", "✈️ Vuelo"], ["transporte", "🚕 Transporte"], ["compras", "🛍️ Compras"], ["otro", "💸 Otro"]];
+  const catsPara = (t) => CATS.filter(([k]) => t.modo === "carro" ? !["vuelo", "transporte"].includes(k) : !["gasolina", "peaje", "carga"].includes(k));
   const catLabel = (c) => (CATS.find(([k]) => k === c) || CATS[CATS.length - 1])[1];
   function gastoSheet(t) {
-    let cat = "gasolina";
+    const lista = catsPara(t);
+    let cat = lista[0][0];
     const chips = el("div", "filters");
-    const draw = () => chips.replaceChildren(...CATS.map(([k, n]) => { const b = btn("chip", n, () => { cat = k; draw(); }); b.setAttribute("aria-pressed", String(k === cat)); return b; }));
+    const draw = () => chips.replaceChildren(...lista.map(([k, n]) => { const b = btn("chip", n, () => { cat = k; draw(); }); b.setAttribute("aria-pressed", String(k === cat)); return b; }));
     draw();
     const monto = el("input"); monto.id = "gasto-monto"; monto.type = "text"; monto.inputMode = "numeric"; monto.placeholder = "Valor, ej. 25000"; monto.className = "big-input";
     const nota = el("input"); nota.id = "gasto-nota"; nota.placeholder = "Nota (opcional)";
@@ -2064,9 +2083,11 @@ Reglas: en "dias" pon solo los días existentes que cambian, COMPLETOS (todas su
       if (next.detalle) card.append(el("p", null, next.detalle));
       if (next.lugar) card.append(el("p", "small muted", "📍 " + next.lugar));
       const nav = el("div", "actions big-actions");
-      nav.append(a("🧭 Ir con Google Maps", "https://www.google.com/maps/dir/?" + new URLSearchParams({ api: "1", destination: dest, travelmode: "driving" }), "btn primary"),
-        a("🚙 Waze", "https://waze.com/ul?" + new URLSearchParams({ q: dest, navigate: "yes" }), "btn"),
-        btn("btn", "✓ Hecho", () => saveHoy({ hechas: [...hechas, next.id] })));
+      if (t.modo === "carro") nav.append(a("🧭 Ir con Google Maps", "https://www.google.com/maps/dir/?" + new URLSearchParams({ api: "1", destination: dest, travelmode: "driving" }), "btn primary"),
+        a("🚙 Waze", "https://waze.com/ul?" + new URLSearchParams({ q: dest, navigate: "yes" }), "btn"));
+      else nav.append(a("🧭 Cómo llegar", "https://www.google.com/maps/dir/?" + new URLSearchParams({ api: "1", destination: dest, travelmode: "transit" }), "btn primary"),
+        a("🚕 Taxi o app", mapsNear("taxi cerca de " + dest), "btn"));
+      nav.append(btn("btn", "✓ Hecho", () => saveHoy({ hechas: [...hechas, next.id] })));
       card.append(nav);
     } else {
       card.append(el("h2", null, di < dias.length - 1 ? "🎉 Terminaste este día" : "🎉 Terminaste el viaje"));
@@ -2080,7 +2101,9 @@ Reglas: en "dias" pon solo los días existentes que cambian, COMPLETOS (todas su
 
     // 3) Accesos rápidos
     const quick = el("div", "quick");
-    quick.append(a("⚡\nCargador", mapsNear("cargador vehículo eléctrico"), "qbtn"), a("⛽\nGasolina", mapsNear("estación de gasolina"), "qbtn"),
+    if (t.modo === "carro") quick.append(a("⚡\nCargador", mapsNear("cargador vehículo eléctrico"), "qbtn"), a("⛽\nGasolina", mapsNear("estación de gasolina"), "qbtn"));
+    else quick.append(a("🍽️\nComer cerca", mapsNear("restaurantes cerca"), "qbtn"), a("🏧\nCajero", mapsNear("cajero automático"), "qbtn"));
+    quick.append(
       btn("qbtn", "💸\nGasto", () => gastoSheet(t)), btn("qbtn", "📤\nCompartir", () => shareTrip(t)));
     v.append(quick);
 
@@ -2119,7 +2142,7 @@ Reglas: en "dias" pon solo los días existentes que cambian, COMPLETOS (todas su
     const lines = [`🧭 ${p.titulo || t.destino}`, `${t.modo === "carro" ? "🚗" : "✈️"} ${t.origen} → ${t.destino} · ${p.dias.length} ${p.dias.length === 1 ? "día" : "días"}`, ""];
     p.dias.forEach((d, i) => {
       lines.push(`*Día ${i + 1} — ${d.titulo || ""}*`);
-      if (d.tramo?.desde) lines.push(`🛣️ ${d.tramo.desde} → ${d.tramo.hasta}${d.tramo.km ? ` (${d.tramo.km} km, ${d.tramo.horas || ""})` : ""}`);
+      if (d.tramo?.desde) lines.push(t.modo === "carro" ? `🛣️ ${d.tramo.desde} → ${d.tramo.hasta}${d.tramo.km ? ` (${d.tramo.km} km, ${d.tramo.horas || ""})` : ""}` : `✈️ ${d.tramo.desde} → ${d.tramo.hasta}${d.tramo.horas ? ` (${d.tramo.horas})` : ""}`);
       (d.actividades || []).forEach((x) => lines.push(`• ${x.hora ? x.hora + " " : ""}${x.titulo}${x.lugar && x.tipo !== "traslado" ? ` — ${x.lugar}` : ""}`));
       if (d.dormir?.donde) lines.push(`🛏 ${d.dormir.donde}`);
       lines.push("");
